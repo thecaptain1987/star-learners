@@ -321,8 +321,8 @@ function finishGame() {
   if (G.correct > 0 && !st.days.includes(dayKey())) st.days.push(dayKey());
   st.days = st.days.slice(-120);
   let newBest = false;
-  if (G.packId) { if (pct > (st.best[G.packId] || 0)) { newBest = (st.best[G.packId] || 0) > 0 || pct > 0; st.best[G.packId] = pct; } }
-  if (G.mode === 'blitz' && G.correct > (st.blitzBest || 0)) { st.blitzBest = G.correct; newBest = true; }
+  if (G.packId) { if (pct > (st.best[G.packId] || 0)) { newBest = (st.best[G.packId] || 0) > 0; st.best[G.packId] = pct; } }
+  if (G.mode === 'blitz' && G.correct > (st.blitzBest || 0)) { newBest = (st.blitzBest || 0) > 0; st.blitzBest = G.correct; }
   save();
 
   const stars = G.mode === 'blitz' ? (G.correct >= 25 ? 3 : G.correct >= 15 ? 2 : G.correct >= 5 ? 1 : 0) : starsFor(pct);
@@ -464,7 +464,7 @@ function renderParent() {
           <label class="check"><input type="checkbox" data-field="readAloud" ${k.readAloud ? 'checked' : ''}/> Read questions aloud</label>
           <label class="lbl">This week's spellings <small>(one per line or commas)</small></label>
           <textarea data-field="spellings" rows="3">${esc((stat(k).spellings || []).join('\n'))}</textarea>
-          <button class="link danger" data-act="remove-kid" data-kid="${k.id}">Remove ${esc(k.name)}</button>
+          <button class="link danger" data-act="remove-kid" data-kid="${k.id}">Remove this child</button>
         </div>`).join('')}
       ${S.kids.length < 6 ? '<button class="btn" data-act="add-kid">+ Add a child</button>' : ''}
     </section>
