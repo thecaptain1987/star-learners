@@ -182,3 +182,6 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--brand2); ou
   .home-head h1, .welcome h1, .bp, .subj.school { color: #c4b5fd; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.voice-row { margin-top: 4px; }
+.voice-row select { flex: 1; min-width: 0; }
+#rateSel { margin-top: 4px; }

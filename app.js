@@ -68,14 +68,43 @@ function beep(good) {
     });
   } catch (e) { /* no audio */ }
 }
+// Devices ship many voices; most defaults are the old robotic ones. Score each voice and
+// prefer natural/enhanced British female voices (iPad: Serena/Kate/Stephanie "Enhanced",
+// Android: Google UK English Female, Windows/Edge: Sonia/Libby/Maisie "Natural").
+const NICE = /natural|neural|enhanced|premium|siri/;
+const FEMALE = /serena|kate|stephanie|martha|sonia|libby|maisie|hazel|susan|fiona|moira|karen|tessa|samantha|catherine|female|zira|aria|jenny|emma|amy|olivia/;
+const AVOID = /daniel|arthur|oliver|george|ryan|thomas|\bmale\b|rishi|fred|albert|bad news|bells|bubbles|boing|whisper|zarvox|trinoids|cellos|organ|jester|superstar|wobble|junior|ralph|grandpa|grandma|eddy|reed|rocko|sandy|shelley|flo\b|good news|hysterical|deranged/;
+function voiceScore(v) {
+  const n = v.name.toLowerCase(), lang = v.lang.replace('_', '-').toLowerCase();
+  if (!lang.startsWith('en')) return -1;
+  let s = lang === 'en-gb' ? 40 : 10;
+  if (NICE.test(n)) s += 50;
+  if (/google uk english female/.test(n)) s += 45;
+  if (FEMALE.test(n)) s += 25;
+  if (AVOID.test(n)) s -= 60;
+  return s;
+}
+function englishVoices() {
+  try { return speechSynthesis.getVoices().filter((v) => voiceScore(v) >= 0).sort((a, b) => voiceScore(b) - voiceScore(a)); } catch (e) { return []; }
+}
+function chosenVoice() {
+  const vs = englishVoices();
+  return (S.voice && vs.find((v) => v.voiceURI === S.voice)) || vs[0] || null;
+}
+if ('speechSynthesis' in window) {
+  try {
+    speechSynthesis.getVoices();
+    speechSynthesis.addEventListener('voiceschanged', () => { const sel = document.getElementById('voiceSel'); if (sel) fillVoices(sel); });
+  } catch (e) { /* old browsers */ }
+}
 function say(text) {
   if (!('speechSynthesis' in window)) return;
   try {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(String(text).replace(/___/g, 'blank').replace(/…/g, '...'));
-    u.lang = 'en-GB'; u.rate = 0.9;
-    const v = speechSynthesis.getVoices().find((x) => x.lang === 'en-GB');
-    if (v) u.voice = v;
+    const u = new SpeechSynthesisUtterance(String(text).replace(/___/g, 'blank').replace(/…/g, '...').replace(/−/g, ' minus ').replace(/×/g, ' times ').replace(/÷/g, ' divided by '));
+    const v = chosenVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
+    u.rate = S.voiceRate || 0.95; u.pitch = 1.05;
     speechSynthesis.speak(u);
   } catch (e) { /* ignore */ }
 }
@@ -262,7 +291,8 @@ function renderQuestion() {
 function readQuestion(q) {
   if (q.typed) return say(q.say);
   if (q.sayFirst) return say(q.say);
-  say(q.q + '. ' + q.options.join('? ') + '?');
+  const o = q.options;
+  say(`${q.q} ... Is it: ${o.slice(0, -1).join(', ')}, or ${o[o.length - 1]}?`);
 }
 
 function answer(val) {
@@ -475,6 +505,14 @@ function renderParent() {
     <section class="panel">
       <h3>Settings</h3>
       <label class="check"><input type="checkbox" id="soundToggle" ${S.sound ? 'checked' : ''}/> Sound effects</label>
+      <label class="lbl" for="voiceSel">Reading voice</label>
+      <div class="row voice-row">
+        <select id="voiceSel"></select>
+        <button class="btn" data-act="test-voice">▶ Test</button>
+      </div>
+      <label class="lbl" for="rateSel">Reading speed</label>
+      <select id="rateSel">${[[0.8, 'Slow'], [0.95, 'Normal'], [1.08, 'Quick']].map(([r, l]) => `<option value="${r}" ${(S.voiceRate || 0.95) === r ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <p class="fine">⭐ = sounds most natural. On iPad/iPhone you can download nicer voices: Settings → Accessibility → Spoken Content → Voices → English → pick a UK voice marked "Enhanced" or "Premium", then choose it here.</p>
       <div class="row wrap">
         <button class="btn" data-act="backup">Copy backup</button>
         <button class="btn" data-act="restore">Restore backup</button>
@@ -484,6 +522,13 @@ function renderParent() {
       <p class="fine">Scores are saved on this device only.</p>
     </section>
     <div class="row"><button class="btn primary" data-act="home">Done</button></div>`;
+  fillVoices($('#voiceSel'));
+}
+
+function fillVoices(sel) {
+  const vs = englishVoices(), cur = chosenVoice();
+  if (!vs.length) { sel.innerHTML = '<option>Device default</option>'; return; }
+  sel.innerHTML = vs.map((v) => `<option value="${esc(v.voiceURI)}" ${cur && cur.voiceURI === v.voiceURI ? 'selected' : ''}>${voiceScore(v) >= 90 ? '⭐ ' : ''}${esc(v.name.replace(/^(Microsoft|Google) /, ''))} (${esc(v.lang)})</option>`).join('');
 }
 
 function saveKidField(el) {
@@ -515,6 +560,7 @@ document.addEventListener('click', (e) => {
     case 'quit': if (G) { clearInterval(G.timer); G.done = true; } try { speechSynthesis.cancel(); } catch (x) { /* */ } renderHub(G.kid.id); break;
     case 'again': { const g = G; startGame(g.kid.id, g.mode, g.packId); break; }
     case 'parent': renderGate(); break;
+    case 'test-voice': say('Hello! What is seven times eight? Is it fifty-four, fifty-six, or sixty-three?'); break;
     case 'parent-open': renderParent(); break;
     case 'add-kid': {
       const used = new Set(S.kids.map((k) => k.avatar));
@@ -557,6 +603,8 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.dataset.field) saveKidField(e.target);
   if (e.target.id === 'soundToggle') { S.sound = e.target.checked; save(); }
+  if (e.target.id === 'voiceSel') { S.voice = e.target.value; save(); say('Hello! I will read the questions to you.'); }
+  if (e.target.id === 'rateSel') { S.voiceRate = Number(e.target.value); save(); say('This is how fast I will read.'); }
 });
 document.addEventListener('input', (e) => { if (e.target.dataset.field === 'name' || e.target.dataset.field === 'spellings') saveKidField(e.target); });
 
