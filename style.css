@@ -178,4 +178,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--brand2); ou
   .opt { font-size: 1.15rem; padding: 14px 8px; }
   .hub-stats { flex-direction: column; gap: 4px; }
 }
+@media (prefers-color-scheme: dark) {
+  .home-head h1, .welcome h1, .bp, .subj.school { color: #c4b5fd; }
+}
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

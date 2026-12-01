@@ -1,6 +1,6 @@
 // Network-first so updates appear straight away; falls back to cache when offline.
-const CACHE = 'star-learners-v2';
-const SHELL = ['./', 'index.html', 'style.css?v=2', 'questions.js?v=2', 'app.js?v=2', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
+const CACHE = 'star-learners-v3';
+const SHELL = ['./', 'index.html', 'style.css?v=3', 'questions.js?v=3', 'app.js?v=3', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
