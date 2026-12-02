@@ -18,6 +18,69 @@ function stat(kid) {
   return S.stats[kid.id];
 }
 
+// ─────────────── family sharing ───────────────
+let screen = 'home', syncing = false, syncAgain = false;
+function touch(kid) { kid.updatedAt = Date.now(); save(); syncSoon(); }
+let syncTimer;
+function syncSoon(ms = 800) { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms); }
+
+async function syncNow() {
+  if (!S.family || !window.Sync || !Sync.enabled() || !navigator.onLine) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  try {
+    const remote = await Sync.list(S.family);
+    const before = JSON.stringify([S.kids, S.stats]);
+    const rById = new Map(remote.map((r) => [r.kid.id, r]));
+    // A child added on this tablet before joining, with the same name as one already in the family: treat as the same child.
+    for (const k of S.kids.filter((x) => !x.synced && !rById.has(x.id))) {
+      const twin = remote.find((r) => r.kid.name.trim().toLowerCase() === k.name.trim().toLowerCase() && !S.kids.some((x) => x.id === r.kid.id));
+      if (twin) { S.stats[twin.kid.id] = S.stats[k.id]; delete S.stats[k.id]; k.id = twin.kid.id; }
+    }
+    const toPush = [];
+    for (const r of remote) {
+      const local = kidById(r.kid.id);
+      if (!local) { S.kids.push(Object.assign({}, r.kid, { synced: true })); S.stats[r.kid.id] = r.stats; continue; }
+      const localNewer = (local.updatedAt || 0) > (r.kid.updatedAt || 0);
+      if (!localNewer) Object.assign(local, r.kid);
+      local.synced = true;
+      S.stats[local.id] = Sync.mergeStats(stat(local), r.stats, localNewer);
+      const mine = { kid: kidRecord(local), stats: S.stats[local.id] };
+      if (JSON.stringify(mine) !== JSON.stringify({ kid: r.kid, stats: r.stats })) toPush.push(mine);
+    }
+    for (const k of S.kids.slice()) {
+      if (rById.has(k.id)) continue;
+      if (k.synced) { S.kids = S.kids.filter((x) => x !== k); delete S.stats[k.id]; } // removed on another tablet
+      else { k.synced = true; toPush.push({ kid: kidRecord(k), stats: stat(k) }); }
+    }
+    for (const rec of toPush) await Sync.put(S.family, rec);
+    S.lastSync = Date.now(); S.syncError = null;
+    save();
+    if (JSON.stringify([S.kids, S.stats]) !== before) refreshScreen();
+  } catch (e) {
+    S.syncError = String(e.message || e); save();
+  } finally {
+    syncing = false;
+    const el = document.getElementById('syncStatus'); if (el) el.textContent = syncStatusText();
+    if (syncAgain) { syncAgain = false; syncSoon(200); }
+  }
+}
+function kidRecord(k) { const { synced, ...rest } = k; return rest; }
+function syncStatusText() {
+  if (S.syncError) return '⚠️ Couldn\'t sync, will try again. (' + S.syncError + ')';
+  if (!S.lastSync) return 'Not synced yet';
+  const mins = Math.round((Date.now() - S.lastSync) / 60000);
+  return '✅ Synced ' + (mins < 1 ? 'just now' : mins + ' min ago');
+}
+function refreshScreen() {
+  if (screen === 'home') renderHome();
+  else if (screen === 'hub' && kidById(app().dataset.kid)) renderHub(app().dataset.kid);
+  else if (screen === 'parent') renderParent();
+}
+setInterval(() => { if (document.visibilityState === 'visible' && screen !== 'quiz') syncNow(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+window.addEventListener('online', () => syncNow());
+
 // ─────────────── helpers ───────────────
 const $ = (sel) => document.querySelector(sel);
 const app = () => $('#app');
@@ -256,6 +319,7 @@ function tickBlitz() {
 }
 
 function renderQuestion() {
+  screen = 'quiz';
   const q = G.qs[G.i];
   const blitz = G.mode === 'blitz';
   const total = blitz ? '' : `<div class="bar"><span style="width:${(G.i / G.qs.length) * 100}%"></span></div>`;
@@ -353,7 +417,8 @@ function finishGame() {
   let newBest = false;
   if (G.packId) { if (pct > (st.best[G.packId] || 0)) { newBest = (st.best[G.packId] || 0) > 0; st.best[G.packId] = pct; } }
   if (G.mode === 'blitz' && G.correct > (st.blitzBest || 0)) { newBest = (st.blitzBest || 0) > 0; st.blitzBest = G.correct; }
-  save();
+  screen = 'results';
+  touch(kid);
 
   const stars = G.mode === 'blitz' ? (G.correct >= 25 ? 3 : G.correct >= 15 ? 2 : G.correct >= 5 ? 1 : 0) : starsFor(pct);
   const msg = stars === 3 ? 'Superstar!' : stars === 2 ? 'Fantastic work!' : stars === 1 ? 'Good effort!' : 'Keep practising — you\'ll get there!';
@@ -390,7 +455,7 @@ function confetti() {
 
 // ─────────────── screens ───────────────
 function renderHome() {
-  G = null;
+  G = null; screen = 'home';
   if (!S.kids.length) return renderWelcome();
   const wk = weekKey();
   const board = S.kids.map((k) => ({ k, pts: stat(k).week[wk] || 0, str: streak(stat(k)) })).sort((a, b) => b.pts - a.pts);
@@ -435,7 +500,7 @@ function renderWelcome() {
 }
 
 function renderHub(kidId) {
-  G = null;
+  G = null; screen = 'hub';
   const kid = kidById(kidId); if (!kid) return renderHome();
   const st = stat(kid), wk = weekKey();
   const packs = packsFor(kid);
@@ -480,6 +545,7 @@ function renderGate() {
 }
 
 function renderParent() {
+  screen = 'parent';
   app().innerHTML = `
     <header class="hub-head"><button class="ghost" data-act="home" aria-label="Back">‹</button><h2>Grown-ups</h2><span></span></header>
     <section class="panel">
@@ -497,6 +563,19 @@ function renderParent() {
           <button class="link danger" data-act="remove-kid" data-kid="${k.id}">Remove this child</button>
         </div>`).join('')}
       ${S.kids.length < 6 ? '<button class="btn" data-act="add-kid">+ Add a child</button>' : ''}
+    </section>
+    <section class="panel">
+      <h3>Share between tablets</h3>
+      ${!Sync.enabled() ? '<p class="fine">Not switched on yet.</p>' : S.family ? `
+        <p class="fine">This tablet is sharing. To add another tablet, open Star Learners on it, go to Grown-ups and join with this code:</p>
+        <div class="family-code">${esc(S.family)}</div>
+        <p class="fine" id="syncStatus">${esc(syncStatusText())}</p>
+        <div class="row wrap"><button class="btn" data-act="sync-now">Sync now</button><button class="link danger" data-act="leave-family">Stop sharing on this tablet</button></div>` : `
+        <p class="fine">Share children and scores between tablets, so the leaderboard shows everyone wherever they play.</p>
+        <button class="btn primary" data-act="start-family">Start sharing</button>
+        <p class="fine">Already started on another tablet? Enter the family code:</p>
+        <form class="row" data-act="join-family"><input id="joinIn" placeholder="STAR-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false"/><button class="btn">Join</button></form>
+        <p class="fine" id="syncStatus"></p>`}
     </section>
     <section class="panel">
       <h3>School topics</h3>
@@ -539,7 +618,7 @@ function saveKidField(el) {
   if (f === 'avatar') kid.avatar = el.value;
   if (f === 'readAloud') kid.readAloud = el.checked;
   if (f === 'spellings') stat(kid).spellings = el.value.split(/[\n,]+/).map((w) => w.trim()).filter((w) => /^[A-Za-z'’ -]{2,30}$/.test(w)).slice(0, 30);
-  save();
+  kid.updatedAt = Date.now(); save(); syncSoon(2500);
 }
 
 // ─────────────── events ───────────────
@@ -560,23 +639,32 @@ document.addEventListener('click', (e) => {
     case 'quit': if (G) { clearInterval(G.timer); G.done = true; } try { speechSynthesis.cancel(); } catch (x) { /* */ } renderHub(G.kid.id); break;
     case 'again': { const g = G; startGame(g.kid.id, g.mode, g.packId); break; }
     case 'parent': renderGate(); break;
+    case 'start-family':
+      S.family = Sync.newCode(); S.lastSync = 0; S.syncError = null; save(); renderParent(); syncNow(); break;
+    case 'sync-now': $('#syncStatus').textContent = 'Syncing…'; syncNow(); break;
+    case 'leave-family':
+      if (confirm('Stop sharing on this tablet? Scores already here are kept, and other tablets are not affected.')) { S.family = null; S.kids.forEach((k) => { k.synced = false; }); save(); renderParent(); }
+      break;
     case 'test-voice': say('Hello! What is seven times eight? Is it fifty-four, fifty-six, or sixty-three?'); break;
     case 'parent-open': renderParent(); break;
     case 'add-kid': {
       const used = new Set(S.kids.map((k) => k.avatar));
-      S.kids.push({ id: 'k' + Date.now().toString(36), name: 'Player ' + (S.kids.length + 1), year: S.kids.length ? 1 : 4, avatar: AVATARS.find((a) => !used.has(a)) || '⭐', readAloud: false });
+      S.kids.push({ id: 'k' + Date.now().toString(36), name: 'Player ' + (S.kids.length + 1), year: S.kids.length ? 1 : 4, avatar: AVATARS.find((a) => !used.has(a)) || '⭐', readAloud: false, updatedAt: Date.now() });
       S.kids[S.kids.length - 1].readAloud = S.kids[S.kids.length - 1].year === 1;
-      save(); renderParent(); break;
+      save(); syncSoon(); renderParent(); break;
     }
     case 'remove-kid': {
       const k = kidById(b.dataset.kid);
-      if (confirm(`Remove ${k.name} and their scores?`)) { S.kids = S.kids.filter((x) => x.id !== k.id); delete S.stats[k.id]; save(); renderParent(); }
+      if (confirm(`Remove ${k.name} and their scores${S.family ? ' from every tablet' : ''}?`)) {
+        S.kids = S.kids.filter((x) => x.id !== k.id); delete S.stats[k.id]; save(); renderParent();
+        if (S.family && k.synced && Sync.enabled()) Sync.del(S.family, k.id).catch(() => {});
+      }
       break;
     }
     case 'reset':
       if (confirm('Reset everyone\'s points, stars and streaks? Children and spellings are kept.')) {
-        for (const k of S.kids) { const sp = stat(k).spellings; S.stats[k.id] = { week: {}, total: 0, best: {}, days: [], spellings: sp }; }
-        save(); renderParent();
+        for (const k of S.kids) { const old = stat(k); S.stats[k.id] = { epoch: (old.epoch || 0) + 1, week: {}, total: 0, best: {}, days: [], spellings: old.spellings }; k.updatedAt = Date.now(); }
+        save(); syncSoon(); renderParent();
       }
       break;
     case 'backup': {
@@ -597,6 +685,15 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = e.target;
   if (f.dataset.act === 'typed') answer($('#typedIn').value);
+  if (f.dataset.act === 'join-family') {
+    const code = $('#joinIn').value.trim().toUpperCase().replace(/\s+/g, '');
+    if (!/^STAR-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) { $('#syncStatus').textContent = 'That code doesn\'t look right. It starts with STAR-'; return; }
+    $('#syncStatus').textContent = 'Joining…';
+    Sync.list(code).then((r) => {
+      if (!r.length) { $('#syncStatus').textContent = 'No family found with that code.'; return; }
+      S.family = code; S.lastSync = 0; save(); syncNow().then(renderParent);
+    }).catch((err) => { $('#syncStatus').textContent = 'Couldn\'t connect: ' + err.message; });
+  }
   if (f.dataset.act === 'gate') { if ($('#gateIn').value.trim() === f.dataset.ans) renderParent(); else { $('#gateIn').value = ''; $('#gateIn').placeholder = 'Try again'; } }
 });
 
@@ -609,6 +706,7 @@ document.addEventListener('change', (e) => {
 document.addEventListener('input', (e) => { if (e.target.dataset.field === 'name' || e.target.dataset.field === 'spellings') saveKidField(e.target); });
 
 renderHome();
+syncNow();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -185,3 +185,5 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--brand2); ou
 .voice-row { margin-top: 4px; }
 .voice-row select { flex: 1; min-width: 0; }
 #rateSel { margin-top: 4px; }
+.family-code { font-size: 1.5rem; font-weight: 700; letter-spacing: .08em; text-align: center; background: var(--bg2); border: 2px dashed var(--brand2); border-radius: 14px; padding: 12px; margin: 8px 0; user-select: all; word-break: break-all; }
+#joinIn { flex: 1; min-width: 0; text-transform: uppercase; }
