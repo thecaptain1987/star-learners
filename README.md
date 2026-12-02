@@ -14,3 +14,9 @@ Add a pack with `source: 'school'` to the top of `questions.js` — it appears u
 
 Plain HTML/CSS/JS, no build step. Hosted on GitHub Pages from `main`.
 When changing `app.js`, `style.css` or `questions.js`, bump the `?v=` numbers in `index.html` and `sw.js`.
+
+## Sharing between tablets
+Children and scores sync through Firebase Firestore (project `star-learners-f4bfd`, London, free Spark plan)
+using the REST API in `sync.js`. Each family is `families/{STAR-XXXX-XXXX-XXXX}/kids/{kidId}`.
+The Firebase web API key in `sync.js` is public by design; the Firestore rules only allow reading/writing
+inside a family path that matches the code format, with a fixed document shape and size limit.

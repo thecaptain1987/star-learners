@@ -38,7 +38,9 @@ async function syncNow() {
       if (twin) { S.stats[twin.kid.id] = S.stats[k.id]; delete S.stats[k.id]; k.id = twin.kid.id; }
     }
     const toPush = [];
+    const gone = new Set(S.deleted || []);
     for (const r of remote) {
+      if (gone.has(r.kid.id)) { await Sync.del(S.family, r.kid.id); continue; } // removed on this tablet
       const local = kidById(r.kid.id);
       if (!local) { S.kids.push(Object.assign({}, r.kid, { synced: true })); S.stats[r.kid.id] = r.stats; continue; }
       const localNewer = (local.updatedAt || 0) > (r.kid.updatedAt || 0);
@@ -656,8 +658,9 @@ document.addEventListener('click', (e) => {
     case 'remove-kid': {
       const k = kidById(b.dataset.kid);
       if (confirm(`Remove ${k.name} and their scores${S.family ? ' from every tablet' : ''}?`)) {
-        S.kids = S.kids.filter((x) => x.id !== k.id); delete S.stats[k.id]; save(); renderParent();
-        if (S.family && k.synced && Sync.enabled()) Sync.del(S.family, k.id).catch(() => {});
+        S.kids = S.kids.filter((x) => x.id !== k.id); delete S.stats[k.id];
+        if (k.synced) S.deleted = [...(S.deleted || []), k.id].slice(-50);
+        save(); renderParent(); syncSoon(100);
       }
       break;
     }

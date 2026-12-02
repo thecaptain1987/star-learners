@@ -3,7 +3,8 @@
 // read and written through the plain REST API (no SDK, no logins). The family code is the key,
 // so it is long and random. Database rules only allow access to that path.
 
-window.FIREBASE = { projectId: '', apiKey: '' };
+// Firebase web keys are meant to be public; access is controlled by the Firestore rules (see README).
+window.FIREBASE = { projectId: 'star-learners-f4bfd', apiKey: 'AIzaSyCduL3cOfACoKM4AOaWUFq4vlgmXire4Xs' };
 
 window.Sync = (() => {
   const cfg = () => window.FIREBASE;
